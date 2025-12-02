@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Quantum Tunnel Diode Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/renderers/CSS2DRenderer.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: #111827; /* gray-900 */
+        }
+        #canvas-container {
+            width: 100%;
+            height: 500px;
+            border-radius: 0.5rem;
+            overflow: hidden;
+            cursor: move;
+            position: relative;
+        }
+        canvas {
+            display: block;
+        }
+        
+        /* This holds the 3D labels */
+        .css-renderer-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        
+        /* Style for the 3D labels */
+        .label, .level-label {
+            color: #fff;
+            font-family: 'Inter', sans-serif;
+            padding: 4px 8px;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 500;
+            white-space: nowrap;
+        }
+        .level-label {
+            background: none;
+            text-shadow: 0 0 5px #000;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        /* Glassmorphism card effect */
+        .glass-card {
+            background: rgba(31, 41, 55, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* Custom range slider styles */
+        input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; background: #374151; border-radius: 9999px; outline: none; opacity: 0.8; transition: opacity .2s; }
+        input[type="range"]:hover { opacity: 1; }
+        input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; background: #ef4444; border: 2px solid #ffffff; border-radius: 50%; cursor: pointer; transition: background .2s; }
+        input[type="range"]::-webkit-slider-thumb:hover { background: #dc2626; }
+        
+        /* I-V Curve container (2D overlay) */
+        #iv-curve-container {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            width: 150px;
+            height: 150px;
+            padding: 5px;
+            z-index: 10;
+        }
+        .iv-point {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #facc15;
+            position: absolute;
+            transform: translate(-50%, -50%);
+            transition: all 0.1s;
+        }
+        #iv-axes {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            border-left: 1px solid rgba(255,255,255,0.5);
+            border-bottom: 1px solid rgba(255,255,255,0.5);
+        }
+        .iv-label {
+            position: absolute;
+            color: white;
+            font-size: 10px;
+            font-weight: 500;
+        }
+
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-gray-900 to-indigo-900">
+
+    <div class="w-full max-w-5xl glass-card rounded-2xl shadow-2xl p-6 md:p-8">
+        
+        <h1 class="text-2xl md:text-3xl font-bold text-center text-white mb-2">
+            ⚛️ 3D Quantum Tunnel Diode Simulator
+        </h1>
+        <p class="text-center text-red-400 mb-6 text-sm">Visualize the Energy Band Diagram change due to bias and the quantum tunneling effect.</p>
+
+        <div id="canvas-container" class="bg-gray-900 border border-gray-700 mb-6">
+            <div id="iv-curve-container" class="glass-card rounded-lg hidden md:block">
+                <div id="iv-axes">
+                    <div id="iv-curve-point" class="iv-point"></div>
+                    <div class="iv-label -left-5 top-0">I (mA)</div>
+                    <div class="iv-label right-0 -bottom-4">V (V)</div>
+                </div>
+            </div>
+        </div>
+        
+        <div id="legend" class="grid grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-2 text-xs text-gray-300 mb-6 px-2">
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full mr-2" style="background-color: #00f2ea;"></span>Electron (e⁻) / Filled State</div>
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full mr-2" style="background-color: #ff4d4d;"></span>Hole (h⁺) / Empty State</div>
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full mr-2" style="background-color: #facc15;"></span>**Tunneling Electron**</div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-1 gap-6">
+            <div>
+                <label for="biasSlider" class="block text-sm font-medium text-gray-300">Forward Bias Voltage ($\mathbf{V_f}$)</label>
+                <div class="flex items-center space-x-3 mt-2">
+                    <span class="text-sm text-gray-400">-0.2 V (Reverse)</span>
+                    <input type="range" id="biasSlider" min="-200" max="800" value="0" class="flex-1">
+                    <span id="biasValue" class="text-sm font-medium text-gray-200 w-16 text-right">0.00 V</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="mt-6">
+            <h2 class="text-xl font-semibold text-white mb-2">Current-Voltage (I-V) Regimes</h2>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                <button id="state-zero" class="py-2 px-3 rounded-md text-sm transition-all btn-inactive">0. Zero Bias</button>
+                <button id="state-peak" class="py-2 px-3 rounded-md text-sm transition-all btn-inactive">1. Peak Current ($V_P$)</button>
+                <button id="state-valley" class="py-2 px-3 rounded-md text-sm transition-all btn-inactive">2. Valley Current ($V_V$)</button>
+                <button id="state-forward" class="py-2 px-3 rounded-md text-sm transition-all btn-inactive">3. Forward Bias</button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // Wait for the DOM to be fully loaded
+        window.addEventListener('DOMContentLoaded', () => {
+
+            // --- State ---
+            let state = {
+                bias_mV: 0,
+                is_animating: true,
+                current_regime: 'zero'
+            };
+
+            // --- Simulation Constants ---
+            const ELECTRON_COLOR = 0x00f2ea;
+            const HOLE_COLOR = 0xff4d4d;
+            const TUNNEL_COLOR = 0xfacc15; // yellow-400
+            const PARTICLE_SPEED = 0.05;
+
+            // --- 3D Scene Variables ---
+            let scene, camera, renderer, controls, cssRenderer;
+            let tunnelingParticles = [];
+            const MAX_TUNNELING_PARTICLES = 10;
+            
+            let bands = {}; // To store 3D mesh objects (bands)
+            const container = document.getElementById('canvas-container');
+
+            // --- 3D Drawing Constants ---
+            const REGION_WIDTH = 20; // Total width (P + N)
+            const JUNCTION_CENTER = 0; // x = 0 is the center of the junction
+            const DEPLETION_WIDTH = 1.0; // Very thin junction
+            const GAP_HEIGHT = 8; // Band gap energy (Eg)
+            const FERMI_LEVEL_OFFSET = 1.5; // Initial Efp/Efn offset from mid-gap
+            const PARTICLE_BOUNDS = {
+                y: GAP_HEIGHT + 2, // Particles can be slightly outside
+                z: 10 * 0.9,
+            };
+
+            // Initial Y coordinates for Efn, Efp, Ec, Ev on N and P sides at ZERO bias
+            const Y_EF_ZERO = 0;
+            const Y_EC_N_ZERO = Y_EF_ZERO + FERMI_LEVEL_OFFSET;
+            const Y_EV_N_ZERO = Y_EC_N_ZERO - GAP_HEIGHT;
+            const Y_EV_P_ZERO = Y_EF_ZERO - FERMI_LEVEL_OFFSET;
+            const Y_EC_P_ZERO = Y_EV_P_ZERO + GAP_HEIGHT;
+
+            // --- I-V Curve Constants (Normalized) ---
+            const IV_V_MAX = 800; // 0.8 V
+            const IV_V_MIN = -200; // -0.2 V
+            const V_PEAK = 50; // 0.05 V
+            const V_VALLEY = 350; // 0.35 V
+            const I_PEAK = 0.8; // Normalized Current
+            const I_VALLEY = 0.1; // Normalized Current
+            
+            // Function to calculate normalized current (I/I_max) based on bias (V_mV)
+            function getNormalizedCurrent(V_mV) {
+                const V = V_mV;
+                const Vp = V_PEAK;
+                const Vv = V_VALLEY;
+                const Ip = I_PEAK;
+                const Iv = I_VALLEY;
+                
+                if (V < Vp) {
+                    // Region 1: Tunneling builds up
+                    return (Ip / Vp) * V;
+                } else if (V < Vv) {
+                    // Region 2: Negative Differential Resistance (NDR)
+                    // Linear approximation for simplicity in visualization
+                    const slope = (Iv - Ip) / (Vv - Vp);
+                    return Ip + slope * (V - Vp);
+                } else if (V < 500) {
+                    // Region 3: Thermal current starts to dominate
+                    return Iv + (V - Vv) * 0.001; 
+                } else {
+                    // Region 4: Full forward bias (exponential increase)
+                    return 0.5 + 0.001 * (V - 500); 
+                }
+            }
+
+
+            // --- DOM Elements ---
+            const biasSlider = document.getElementById('biasSlider');
+            const biasValue = document.getElementById('biasValue');
+            const ivCurvePoint = document.getElementById('iv-curve-point');
+            const btnStates = {
+                'zero': document.getElementById('state-zero'),
+                'peak': document.getElementById('state-peak'),
+                'valley': document.getElementById('state-valley'),
+                'forward': document.getElementById('state-forward')
+            };
+
+            // --- 3D Initialization ---
+            function init() {
+                // Scene
+                scene = new THREE.Scene();
+
+                // Camera
+                camera = new THREE.PerspectiveCamera(75, container.clientWidth / container.clientHeight, 0.1, 1000);
+                camera.position.set(0, 0, 15);
+
+                // WebGL Renderer (for 3D objects)
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(container.clientWidth, container.clientHeight);
+                renderer.setPixelRatio(window.devicePixelRatio);
+                renderer.domElement.style.position = 'absolute';
+                renderer.domElement.style.top = 0;
+                renderer.domElement.style.left = 0;
+                container.appendChild(renderer.domElement);
+                
+                // CSS2D Renderer (for labels)
+                cssRenderer = new THREE.CSS2DRenderer();
+                cssRenderer.setSize(container.clientWidth, container.clientHeight);
+                cssRenderer.domElement.className = 'css-renderer-container';
+                container.appendChild(cssRenderer.domElement);
+
+                // Controls
+                controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.05;
+                controls.autoRotate = state.is_animating;
+                controls.autoRotateSpeed = 0.2;
+
+                // Lighting
+                scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+                const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+                dirLight.position.set(5, 10, 7.5);
+                scene.add(dirLight);
+
+                // --- Create Static 3D Objects (Initial Bands and Levels) ---
+                createBandMesh('ec_n', 0x00aaff, Y_EC_N_ZERO, 0, 'N-Type Ec');
+                createBandMesh('ev_n', 0x00aaff, Y_EV_N_ZERO, 0, 'N-Type Ev');
+                createBandMesh('ec_p', 0xffaa00, Y_EC_P_ZERO, 0, 'P-Type Ec');
+                createBandMesh('ev_p', 0xffaa00, Y_EV_P_ZERO, 0, 'P-Type Ev');
+                
+                // Fermi Levels (Lines)
+                bands.ef_n = createFermiLine(Y_EF_ZERO, 0x00f2ea, 'Ef (N)');
+                bands.ef_p = createFermiLine(Y_EF_ZERO, 0xff4d4d, 'Ef (P)');
+                
+                // Junction (visual marker)
+                const junctionGeo = new THREE.PlaneGeometry(0.1, GAP_HEIGHT * 2, 1);
+                const junctionMat = new THREE.MeshBasicMaterial({ color: 0xcccccc, transparent: true, opacity: 0.1, side: THREE.DoubleSide });
+                bands.junction = new THREE.Mesh(junctionGeo, junctionMat);
+                bands.junction.position.set(JUNCTION_CENTER, 0, 0);
+                scene.add(bands.junction);
+                
+                add3DLabel(bands.junction, 'Junction', 'label', new THREE.Vector3(0, GAP_HEIGHT + 1, 0));
+                
+                // Initial update
+                updateBandDiagram(state.bias_mV);
+
+                // --- Event Listeners ---
+                window.addEventListener('resize', onWindowResize);
+                biasSlider.addEventListener('input', onBiasChange);
+                Object.keys(btnStates).forEach(key => {
+                    btnStates[key].addEventListener('click', () => {
+                        const V_mV = getRegimeVoltage(key);
+                        biasSlider.value = V_mV;
+                        state.bias_mV = V_mV;
+                        updateSliderUI(V_mV);
+                        updateBandDiagram(V_mV);
+                    });
+                });
+
+                animate();
+            }
+
+            // --- Creation Helpers ---
+            function createBandMesh(name, color, y_center, x_offset, label) {
+                const width = REGION_WIDTH / 2;
+                const depth = REGION_WIDTH;
+                const thickness = 1.0;
+                
+                let bandGeo = new THREE.BoxGeometry(width, thickness, depth);
+                let bandMat = new THREE.MeshStandardMaterial({
+                    color: color, transparent: true, opacity: 0.2, side: THREE.DoubleSide
+                });
+                bands[name] = new THREE.Mesh(bandGeo, bandMat);
+                bands[name].position.set(x_offset + (name.includes('_n') ? width / 2 : -width / 2), y_center, 0);
+                scene.add(bands[name]);
+                
+                // Add label only for the overall band
+                if (label.includes('Ec')) {
+                    add3DLabel(bands[name], label, 'label', new THREE.Vector3(name.includes('_n') ? width/2 - 1 : -width/2 + 1, thickness/2 + 0.5, depth/2 + 0.5));
+                }
+            }
+
+            function createFermiLine(y, color, label) {
+                const width = REGION_WIDTH / 2;
+                const lineGeo = new THREE.BufferGeometry().setFromPoints([
+                    new THREE.Vector3(-width, y, 0),
+                    new THREE.Vector3(width, y, 0)
+                ]);
+                const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: color, linewidth: 3 }));
+                line.position.set(label.includes('(N)') ? width / 2 : -width / 2, 0, REGION_WIDTH/2 + 1);
+                scene.add(line);
+                
+                line.label = add3DLabel(line, label, 'level-label', new THREE.Vector3(width + 0.5, 0, 0));
+                line.label.element.style.color = `#${color.toString(16).padStart(6, '0')}`;
+                return line;
+            }
+
+            function createParticle(color, velocity, starting_y) {
+                const particleGeo = new THREE.SphereGeometry(0.15, 8, 8);
+                const particleMat = new THREE.MeshBasicMaterial({ color: color });
+                const particle = new THREE.Mesh(particleGeo, particleMat);
+                
+                // Start position (random in z, x near the boundary)
+                particle.position.set(
+                    -REGION_WIDTH / 2 + 1,
+                    starting_y || 0,
+                    (Math.random() - 0.5) * PARTICLE_BOUNDS.z
+                );
+                
+                particle.velocity = velocity;
+                particle.isTunneling = false;
+                scene.add(particle);
+                return particle;
+            }
+
+
+            // --- Core Logic ---
+            function updateBandDiagram(V_mV) {
+                state.bias_mV = V_mV;
+                const V = V_mV / 1000.0; // Bias in Volts
+                
+                // Efn is lowered relative to Efp by the bias V
+                const V_BIAS_SCALED = V * (GAP_HEIGHT / 0.8); // Scale to band diagram units (e.g., 0.8V = 8 units)
+                
+                // The p-side (anode) is grounded, n-side (cathode) is shifted by -V
+                const Y_EF_N = Y_EF_ZERO - V_BIAS_SCALED;
+                const Y_EF_P = Y_EF_ZERO;
+
+                bands.ef_n.position.y = Y_EF_N;
+                bands.ef_n.label.position.y = Y_EF_N;
+                bands.ef_p.position.y = Y_EF_P;
+                bands.ef_p.label.position.y = Y_EF_P;
+                
+                // Shift n-side bands with Efn
+                bands.ec_n.position.y = Y_EC_N_ZERO + (Y_EF_N - Y_EF_ZERO);
+                bands.ev_n.position.y = Y_EV_N_ZERO + (Y_EF_N - Y_EF_ZERO);
+
+                // --- Update Particle Tunneling Dynamics ---
+                const I_norm = getNormalizedCurrent(V_mV);
+                const tunnel_probability = (V_mV > -10 && V_mV < V_VALLEY) ? I_norm * 0.1 : 0;
+                
+                // Determine the correct regime for button state
+                if (V_mV >= V_PEAK - 20 && V_mV <= V_PEAK + 20) state.current_regime = 'peak';
+                else if (V_mV >= V_VALLEY - 20 && V_mV <= V_VALLEY + 20) state.current_regime = 'valley';
+                else if (V_mV >= 600) state.current_regime = 'forward';
+                else state.current_regime = 'zero';
+
+                // Update button styles
+                Object.keys(btnStates).forEach(key => {
+                    btnStates[key].classList.remove('btn-active', 'btn-inactive');
+                    if (key === state.current_regime) btnStates[key].classList.add('btn-active');
+                    else btnStates[key].classList.add('btn-inactive');
+                });
+                
+                // Spawn tunneling particles based on current
+                if (I_norm > 0.1 && tunnelingParticles.length < MAX_TUNNELING_PARTICLES && Math.random() < tunnel_probability * 2) {
+                    // Start in P-side VB, target N-side CB
+                    const start_y = bands.ev_p.position.y;
+                    const velocity = new THREE.Vector3(PARTICLE_SPEED, 0, 0);
+                    const particle = createParticle(TUNNEL_COLOR, velocity, start_y);
+                    particle.isTunneling = true;
+                    particle.tunnelTarget = bands.ec_n.position.y; // Target Y on the other side
+                    tunnelingParticles.push(particle);
+                }
+            }
+            
+            function updateParticles() {
+                const I_norm = getNormalizedCurrent(state.bias_mV);
+                const tunnel_speed_factor = I_norm * 2 + 0.5; // Faster when current is high
+
+                for (let i = 0; i < tunnelingParticles.length; i++) {
+                    const p = tunnelingParticles[i];
+                    
+                    if (p.isTunneling) {
+                        // Phase 1: Moving toward the junction (x-direction)
+                        if (p.position.x < JUNCTION_CENTER - DEPLETION_WIDTH / 2) {
+                            p.position.add(p.velocity.clone().multiplyScalar(tunnel_speed_factor));
+                        } 
+                        // Phase 2: Quantum Tunneling (jump across the gap)
+                        else if (p.position.x >= JUNCTION_CENTER - DEPLETION_WIDTH / 2 && p.position.x < JUNCTION_CENTER + DEPLETION_WIDTH / 2) {
+                            // Instantaneous jump for visual effect across the thin barrier
+                            p.position.x = JUNCTION_CENTER + DEPLETION_WIDTH / 2;
+                            p.position.y = p.tunnelTarget; 
+                            p.material.color.set(ELECTRON_COLOR); // Becomes a regular electron
+                            p.isTunneling = false;
+                        }
+                        // Phase 3: Moving away in the N-side (regular transport)
+                        else if (p.position.x < REGION_WIDTH / 2 - 1) {
+                            p.position.add(p.velocity.clone().multiplyScalar(PARTICLE_SPEED));
+                            // Introduce some vertical motion in the band
+                            p.position.y += (Math.random() - 0.5) * 0.05 * (state.bias_mV/IV_V_MAX);
+                            // Bounce off Z boundaries
+                            if (p.position.z > PARTICLE_BOUNDS.z || p.position.z < -PARTICLE_BOUNDS.z) {
+                                p.velocity.z *= -1;
+                            }
+                        }
+                        // Remove particle when it leaves the view
+                        else {
+                            scene.remove(p);
+                            tunnelingParticles.splice(i, 1);
+                            i--;
+                        }
+                    }
+                }
+            }
+
+
+            // --- UI/Helper Functions ---
+            
+            function getRegimeVoltage(regime) {
+                switch(regime) {
+                    case 'zero': return 0;
+                    case 'peak': return V_PEAK;
+                    case 'valley': return V_VALLEY;
+                    case 'forward': return 650; // High forward
+                    default: return 0;
+                }
+            }
+
+            function onBiasChange(e) {
+                const V_mV = parseInt(e.target.value);
+                state.bias_mV = V_mV;
+                updateSliderUI(V_mV);
+                updateBandDiagram(V_mV);
+            }
+            
+            function updateSliderUI(V_mV) {
+                biasValue.textContent = (V_mV / 1000).toFixed(2) + ' V';
+                updateIVCurvePoint(V_mV);
+            }
+
+            function updateIVCurvePoint(V_mV) {
+                const I_norm = getNormalizedCurrent(V_mV);
+                
+                // Map V_mV (-200 to 800) to X (0 to 100%)
+                const V_range = IV_V_MAX - IV_V_MIN;
+                const x_pos = (V_mV - IV_V_MIN) / V_range * 100;
+                
+                // Map I_norm (roughly 0 to 1) to Y (100% to 0%) (Y=0 is top)
+                const y_pos = 100 - (Math.min(1.0, Math.max(0, I_norm)) * 100);
+
+                ivCurvePoint.style.left = `${x_pos}%`;
+                ivCurvePoint.style.top = `${y_pos}%`;
+                ivCurvePoint.title = `V: ${(V_mV/1000).toFixed(2)}V, I: ${I_norm.toFixed(2)} I_max`;
+            }
+
+            function add3DLabel(object, text, cssClass, offset) {
+                const div = document.createElement('div');
+                div.className = cssClass;
+                div.textContent = text;
+                const label = new THREE.CSS2DObject(div);
+                label.position.copy(offset);
+                object.add(label);
+                return label;
+            }
+
+            function onWindowResize() {
+                camera.aspect = container.clientWidth / container.clientHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(container.clientWidth, container.clientHeight);
+                cssRenderer.setSize(container.clientWidth, container.clientHeight);
+            }
+
+            // --- Animation Loop ---
+            function animate() {
+                requestAnimationFrame(animate);
+                
+                updateParticles();
+                
+                if (state.is_animating) {
+                    controls.update();
+                }
+                renderer.render(scene, camera);
+                cssRenderer.render(scene, camera);
+            }
+
+            // Initialize the simulation
+            init();
+            updateIVCurvePoint(state.bias_mV);
+            updateSliderUI(state.bias_mV);
+
+        });
+    </script>
+</body>
+</html>
